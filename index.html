@@ -519,6 +519,8 @@ function App() {
   const [absenceListOpen, setAbsenceListOpen] = useState(false);
   const [nameFilter,   setNameFilter]    = useState("");   // Beobachten-Liste
   const [expandedSt,   setExpandedSt]    = useState(null); // Beobachten-Liste: aufgeklappte Zeile
+  const [statStudent,  setStatStudent]   = useState(null); // Übersicht: aufgeklappte Schülerzeile ("Kurs|id")
+  const [detailAbsOpen, setDetailAbsOpen] = useState(false); // Schülerseite: Fehlstunden aufgeklappt
   const [hwFilter,     setHwFilter]      = useState("");   // Hausaufgaben-Phase
   // Notenvorschläge stehen in der Übersicht neben Klarnamen, untereinander,
   // in Rot und Grün — ein Blick über die Schulter genügt für ein Klassenranking.
@@ -1762,6 +1764,69 @@ const ABSENCE_WARN_DAYS     = 10;
     absenceRule && !remoteDays[key] && !isExamDay(key) && !(excusedAbsences[key] || []).includes(studentId)
     && daysSince(key.slice(0, key.indexOf("_"))) > ABSENCE_DEADLINE_DAYS;
 
+  // Alle Fehlstunden eines Schülers in einem Kurs, neueste zuerst — damit die Frage
+  // „welche Stunden sind bei mir unentschuldigt?“ mit einem Blick beantwortet ist,
+  // statt sie aus Klassenbuch und Nachtragen-Screen zusammenzusuchen.
+  // Fernunterricht zählt nicht (wie überall sonst). Klausurtage: Fehlt der Schüler
+  // dort laut Klausur, gilt dieser Eintrag und nicht der Stundeneintrag.
+  const getStudentAbsences = (courseName, studentId) => {
+    const exams = tests.filter(t => t.course === courseName && t.type === "klassenarbeit");
+    const rows = [];
+    Object.entries(absences).forEach(([key, ids]) => {
+      if (!ids.includes(studentId) || remoteDays[key]) return;
+      const i = key.indexOf("_");
+      if (key.slice(i + 1) !== courseName) return;
+      const date = key.slice(0, i);
+      if (exams.some(t => t.date === date && t.absent?.[studentId])) return;
+      rows.push({ key, date, units: getLessonUnits(courseName, date),
+                  excused: (excusedAbsences[key] || []).includes(studentId), examDay: isExamDay(key) });
+    });
+    exams.forEach(t => {
+      if (!t.absent?.[studentId]) return;
+      rows.push({ key: `test_${t.id}`, date: t.date, units: 0, test: t.title || "Klausur",
+                  excused: t.absent[studentId] === "excused" });
+    });
+    return rows.sort((a, b) => b.date.localeCompare(a.date));
+  };
+  const toggleExcusedAbsence = (key, studentId) => setExcusedAbsences(prev => {
+    const cur = prev[key] || [];
+    return { ...prev, [key]: cur.includes(studentId) ? cur.filter(x => x !== studentId) : [...cur, studentId] };
+  });
+  const renderAbsenceInfo = (courseName, studentId) => {
+    const rows = getStudentAbsences(courseName, studentId);
+    if (rows.length === 0) {
+      return <div style={{ fontSize:14, color:C.green, padding:"6px 0" }}>✓ Keine Fehlstunden eingetragen.</div>;
+    }
+    const open = rows.filter(r => !r.excused).length;
+    return (
+      <div style={{ padding:"2px 0 6px" }}>
+        <div style={{ fontSize:14, fontWeight:600, color: open ? C.amber : C.green, margin:"4px 0 6px" }}>
+          {open ? `${open} unentschuldigt` : "Alles entschuldigt"}
+          <span style={{ fontWeight:400, color:C.textDim }}> · {rows.length - open} entschuldigt</span>
+        </div>
+        {rows.map(r => (
+          <div key={r.key} style={{ display:"flex", alignItems:"center", justifyContent:"space-between",
+                                    gap:8, borderTop:`1px solid ${C.border}`, padding:"6px 0" }}>
+            <span style={{ fontSize:14, color:C.text, minWidth:0, flex:1 }}>
+              {fmtLogDate(r.date)}
+              {r.test ? ` · Klausur „${r.test}“` : r.units === 2 ? " · Doppelstd." : ""}
+              {r.examDay && !r.test ? " · Klausurtag" : ""}
+              <span style={{ display:"block", fontSize:13, fontWeight:600, color: r.excused ? C.green : C.amber }}>
+                {r.excused ? "✓ entschuldigt" : "✗ unentschuldigt"}
+              </span>
+            </span>
+            {!r.test && (
+              <button style={{ ...S.btnSm("ghost"), minHeight:44, flexShrink:0, padding:"0 10px", whiteSpace:"nowrap" }}
+                onClick={() => toggleExcusedAbsence(r.key, studentId)}>
+                {r.excused ? "Zurücknehmen" : "Entschuldigt"}
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+    );
+  };
+
   const getLessonStats = (courseName, studentId) => {
     const byDate = new Map();
     obsFor(courseName, studentId).filter(isRating).forEach(o => {
@@ -2227,6 +2292,26 @@ const ABSENCE_WARN_DAYS     = 10;
 
           <h2 style={{ fontSize:20, fontWeight:700, margin:"0 0 2px" }}>{student?.name}</h2>
           <p style={{ fontSize:13, color:C.textDim, marginBottom:8 }}>{activeCourse}</p>
+
+          {/* Fehlstunden: eingeklappt, damit die Kriterien oben bleiben — die Zahl
+              steht trotzdem schon in der Zeile, wenn ein Schüler danach fragt. */}
+          {(() => {
+            const unexc = getStudentAbsences(activeCourse, activeStudent).filter(r => !r.excused).length;
+            return (
+              <div style={{ background:C.card, border:`1px solid ${C.border}`, borderRadius:10, padding:"0 12px", marginBottom:4 }}>
+                <button aria-expanded={detailAbsOpen} onClick={() => setDetailAbsOpen(v => !v)}
+                  style={{ display:"flex", justifyContent:"space-between", alignItems:"center", width:"100%",
+                           minHeight:44, textAlign:"left", background:"none", border:"none", padding:0,
+                           fontSize:14, color:C.text, cursor:"pointer", WebkitAppearance:"none" }}>
+                  <span>Fehlstunden{unexc > 0
+                    ? <span style={{ fontWeight:600, color:C.amber }}> · {unexc} unentschuldigt</span>
+                    : <span style={{ color:C.textDim }}> · keine offen</span>}</span>
+                  <span style={{ color:C.textDim }}>{detailAbsOpen ? "▾" : "▸"}</span>
+                </button>
+                {detailAbsOpen && renderAbsenceInfo(activeCourse, activeStudent)}
+              </div>
+            );
+          })()}
 
           {/* Kriterien-Grid pro Bereich */}
           {areas.map(area => {
@@ -3216,9 +3301,18 @@ const ABSENCE_WARN_DAYS     = 10;
                 {course.students.map(st => {
                   const prog   = getObsProgress(course.name, st.id);
                   const grade  = getGradeProposal(course.name, st.id);
+                  const stKey  = `${course.name}|${st.id}`;
+                  const stOpen = statStudent === stKey;
+                  const unexc  = getStudentAbsences(course.name, st.id).filter(r => !r.excused).length;
                   return (
-                    <div key={st.id} style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"9px 0", borderBottom:`1px solid ${C.border}` }}>
-                      <span style={{ fontSize:15, color:C.text, flex:1 }}>{st.name}</span>
+                    <div key={st.id} style={{ borderBottom:`1px solid ${C.border}` }}>
+                    <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"9px 0" }}>
+                      <button aria-expanded={stOpen} onClick={() => setStatStudent(stOpen ? null : stKey)}
+                        style={{ flex:"1 0 120px", minHeight:44, textAlign:"left", background:"none", border:"none", padding:0,
+                                 fontSize:15, color:C.text, cursor:"pointer", WebkitAppearance:"none" }}>
+                        {st.name}
+                        {unexc > 0 && <span style={{ display:"block", fontSize:13, fontWeight:600, color:C.amber }}>{unexc} unentschuldigt</span>}
+                      </button>
                       <span style={{ fontSize:13, color:C.textDim, marginRight:10 }}>
                         {prog.lessons} Std. / {prog.rated} bew.
                         {grade && (() => {
@@ -3250,6 +3344,13 @@ const ABSENCE_WARN_DAYS     = 10;
                           {prog.lessons < MIN_LESSONS ? `noch ${MIN_LESSONS - prog.lessons} Std.` : `noch ${MIN_RATED - prog.rated} bew. Tag${MIN_RATED - prog.rated > 1 ? 'e' : ''}`}
                         </span>
                       )}
+                    </div>
+                    {stOpen && (
+                      <div style={{ background:C.surface, borderRadius:8, padding:"4px 12px", marginBottom:8 }}>
+                        <div style={{ ...S.sectionLbl, margin:"6px 0 0" }}>Fehlstunden</div>
+                        {renderAbsenceInfo(course.name, st.id)}
+                      </div>
+                    )}
                     </div>
                   );
                 })}
