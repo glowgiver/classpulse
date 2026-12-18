@@ -441,47 +441,92 @@ function App() {
     const hhmm = `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`;
     return getAllSlots().find(s => s.day === day && hhmm >= s.start && hhmm <= s.end) || null;
   };
-  const [observations, setObservations] = useState(() => loadData("obs_observations", []));
-  const [homework,     setHomework]     = useState(() => loadData("obs_homework", {}));
-  const [absences,     setAbsences]     = useState(() => loadData("obs_absences", {}));
+  const [observationsAll, setObservations] = useState(() => loadData("obs_observations", []));
+  const [homeworkAll,     setHomework]     = useState(() => loadData("obs_homework", {}));
+  const [absencesAll,     setAbsences]     = useState(() => loadData("obs_absences", {}));
   // Wer von den in `absences` erfassten Fehltagen entschuldigt ist — separat
   // gehalten, weil das oft erst Tage später (Entschuldigungszettel) feststeht
   // und den schnellen Fehlende-Tap in der laufenden Stunde nicht ausbremsen
   // soll. Gleiches Schlüsselschema "YYYY-MM-DD_Kursname" → [studentId, ...],
   // nur relevant für IDs, die an diesem Tag auch in `absences` stehen.
-  const [excusedAbsences, setExcusedAbsences] = useState(() => loadData("obs_excusedAbsences", {}));
+  const [excusedAbsencesAll, setExcusedAbsences] = useState(() => loadData("obs_excusedAbsences", {}));
   // Wer für vergessenes Material entschuldigt ist — gleiches Prinzip wie
   // excusedAbsences: das Material fehlte live in der Stunde und wurde dort
   // erfasst, die plausible Entschuldigung kommt aber oft erst Tage später
   // (z.B. über die Mutter) nach. Ein entschuldigter Eintrag zählt nicht mehr
   // gegen die Material-Quote, die sonst den Notenvorschlag senken kann.
-  const [excusedMaterial, setExcusedMaterial] = useState(() => loadData("obs_excusedMaterial", {}));
+  const [excusedMaterialAll, setExcusedMaterial] = useState(() => loadData("obs_excusedMaterial", {}));
   // Verspätet ankommen ist kein Fehlen — der Nachzügler war ja da, nur nicht
   // von Anfang an. Bisher verschwand das spurlos, sobald man ihn von "fehlt"
   // zurück auf "da" tippte. Eigener Zweig, gleiches Schlüsselschema, damit ein
   // Muster über die Zeit sichtbar bleibt statt jedes Mal neu vergessen zu werden.
-  const [lateArrivals, setLateArrivals] = useState(() => loadData("obs_lateArrivals", {}));
+  const [lateArrivalsAll, setLateArrivals] = useState(() => loadData("obs_lateArrivals", {}));
   // Lesson topic per course and day, same "YYYY-MM-DD_Kursname" key as the two above.
-  const [topics,       setTopics]       = useState(() => loadData("obs_topics", {}));
+  const [topicsAll,       setTopics]       = useState(() => loadData("obs_topics", {}));
   // Was für die nächste Stunde aufgegeben wurde — nicht zu verwechseln mit
   // `homework`, das die Kontrolle der bereits erledigten HA speichert. Gleiches
   // Schlüsselschema, gleiches Editier-Muster wie `topics`.
-  const [homeworkAssigned, setHomeworkAssigned] = useState(() => loadData("obs_homeworkAssigned", {}));
+  const [homeworkAssignedAll, setHomeworkAssigned] = useState(() => loadData("obs_homeworkAssigned", {}));
   // Material-Kontrolle, gleiches Schlüsselschema wie homework/absences.
-  const [materials,    setMaterials]    = useState(() => loadData("obs_materials", {}));
+  const [materialsAll,    setMaterials]    = useState(() => loadData("obs_materials", {}));
   // Markiert Stunden, die nicht live gehalten wurden (z.B. Krankheit + Aufgabe
   // im iServ-Aufgabenmodul). Nur ein Flag pro Tag/Kurs, kein Zähler — dient als
   // Hinweis im Klassenbuch, nicht als eigene Auswertung.
-  const [remoteDays,   setRemoteDays]   = useState(() => loadData("obs_remoteDays", {}));
+  const [remoteDaysAll,   setRemoteDays]   = useState(() => loadData("obs_remoteDays", {}));
   // Schalter: unentschuldigte Fehlstunden zählen nach ABSENCE_DEADLINE_DAYS Tagen
   // als "−" im Notenvorschlag. Standardmäßig aus, bis die Fristliste durchgesehen ist.
   const [absenceRule,  setAbsenceRule]  = useState(() => loadData("obs_absenceRule", false));
   // Festlegungen der Lehrkraft pro Kurs und Schüler: { "Kurs|schülerId": { value, calc?, hint? } }.
   // value ist die gesetzte Note/Punktzahl ("2−", "11", "8–9"), hint ein Zusatztext für den
   // Bewertungsbogen. Der Notenvorschlag bleibt unberührt — die Festlegung steht daneben.
-  const [gradeOverrides, setGradeOverrides] = useState(() => loadData("obs_gradeOverrides", {}));
+  const [gradeOverridesAll, setGradeOverrides] = useState(() => loadData("obs_gradeOverrides", {}));
   // Tests: eigene Liste, {id, course, date, title, grades:{studentId: note}}.
-  const [tests,         setTests]        = useState(() => loadData("obs_tests", []));
+  const [testsAll,         setTests]        = useState(() => loadData("obs_tests", []));
+
+  // ── HALBJAHR ───────────────────────────────────────────────────────────────
+  // DiViS und die Oberstufe kennen nur Halbjahre: ab dem Stichtag beginnt für jeden
+  // Kurs ein neues Halbjahr mit leerer Bilanz. Gespeichert wird alles zusammen
+  // (…All); der Rest der App sieht nur die Daten des gerade gültigen Halbjahrs.
+  // Ohne Stichtag gibt es keinen Unterschied zu vorher.
+  // hjConfig: { h2Start:"YYYY-MM-DD"|"", view:"auto"|1|2, perCourse:{ Kurs: "YYYY-MM-DD" } }
+  const [hjConfig, setHjConfig] = useState(() => loadData("obs_hjConfig", { h2Start:"", view:"auto", perCourse:{} }));
+  const hjToday  = dateKey();
+  const hjActive = !!(hjConfig.h2Start || Object.values(hjConfig.perCourse || {}).some(Boolean));
+  const h2StartFor = (course) => (hjConfig.perCourse && hjConfig.perCourse[course]) || hjConfig.h2Start || "";
+  const hjOf = (date, course) => { const st = h2StartFor(course); return st && date >= st ? 2 : 1; };
+  const currentHjFor = (course) => hjOf(hjToday, course);
+  const activeHjFor  = (course) => (hjConfig.view === 1 || hjConfig.view === 2) ? hjConfig.view : currentHjFor(course);
+  const inView = (date, course) => hjOf(date, course) === activeHjFor(course);
+  const hjKeyed = (obj) => {
+    if (!hjActive) return obj;
+    const out = {};
+    Object.entries(obj).forEach(([k, v]) => {
+      const i = k.indexOf("_");
+      if (i < 0 || inView(k.slice(0, i), k.slice(i + 1))) out[k] = v;
+    });
+    return out;
+  };
+  const hjDeps = [hjConfig, hjToday];
+  const observations     = useMemo(() => hjActive ? observationsAll.filter(o => inView(o.date, o.course)) : observationsAll, [observationsAll, ...hjDeps]);
+  const tests            = useMemo(() => hjActive ? testsAll.filter(t => inView(t.date, t.course)) : testsAll, [testsAll, ...hjDeps]);
+  const homework         = useMemo(() => hjKeyed(homeworkAll),         [homeworkAll, ...hjDeps]);
+  const absences         = useMemo(() => hjKeyed(absencesAll),         [absencesAll, ...hjDeps]);
+  const excusedAbsences  = useMemo(() => hjKeyed(excusedAbsencesAll),  [excusedAbsencesAll, ...hjDeps]);
+  const excusedMaterial  = useMemo(() => hjKeyed(excusedMaterialAll),  [excusedMaterialAll, ...hjDeps]);
+  const lateArrivals     = useMemo(() => hjKeyed(lateArrivalsAll),     [lateArrivalsAll, ...hjDeps]);
+  const topics           = useMemo(() => hjKeyed(topicsAll),           [topicsAll, ...hjDeps]);
+  const homeworkAssigned = useMemo(() => hjKeyed(homeworkAssignedAll), [homeworkAssignedAll, ...hjDeps]);
+  const materials        = useMemo(() => hjKeyed(materialsAll),        [materialsAll, ...hjDeps]);
+  const remoteDays       = useMemo(() => hjKeyed(remoteDaysAll),       [remoteDaysAll, ...hjDeps]);
+  // Festlegungen: Halbjahr 1 unter "Kurs|Schüler" (wie bisher), Halbjahr 2 unter "Kurs|Schüler|H2".
+  const gradeOverrides   = useMemo(() => {
+    const out = {};
+    Object.entries(gradeOverridesAll).forEach(([k, v]) => {
+      const [course, sid, tag] = k.split("|");
+      if ((tag === "H2" ? 2 : 1) === activeHjFor(course)) out[`${course}|${sid}`] = v;
+    });
+    return out;
+  }, [gradeOverridesAll, ...hjDeps]);
 
   // A locked phone or an app switch discards the page, so the running session is
   // restored from storage — but only if it is from today.
@@ -924,19 +969,20 @@ function App() {
     return () => clearTimeout(t);
   }, [expandedSt]);
   useEffect(() => saveData("obs_courses",      courses),      [courses]);
-  useEffect(() => saveData("obs_observations", observations), [observations]);
-  useEffect(() => saveData("obs_homework",     homework),     [homework]);
-  useEffect(() => saveData("obs_absences",     absences),     [absences]);
-  useEffect(() => saveData("obs_excusedAbsences", excusedAbsences), [excusedAbsences]);
-  useEffect(() => saveData("obs_excusedMaterial", excusedMaterial), [excusedMaterial]);
-  useEffect(() => saveData("obs_lateArrivals",    lateArrivals),    [lateArrivals]);
-  useEffect(() => saveData("obs_topics",       topics),       [topics]);
-  useEffect(() => saveData("obs_homeworkAssigned", homeworkAssigned), [homeworkAssigned]);
-  useEffect(() => saveData("obs_materials",    materials),    [materials]);
-  useEffect(() => saveData("obs_remoteDays",   remoteDays),   [remoteDays]);
+  useEffect(() => saveData("obs_observations", observationsAll), [observationsAll]);
+  useEffect(() => saveData("obs_homework",     homeworkAll),     [homeworkAll]);
+  useEffect(() => saveData("obs_absences",     absencesAll),     [absencesAll]);
+  useEffect(() => saveData("obs_excusedAbsences", excusedAbsencesAll), [excusedAbsencesAll]);
+  useEffect(() => saveData("obs_excusedMaterial", excusedMaterialAll), [excusedMaterialAll]);
+  useEffect(() => saveData("obs_lateArrivals",    lateArrivalsAll),    [lateArrivalsAll]);
+  useEffect(() => saveData("obs_topics",       topicsAll),       [topicsAll]);
+  useEffect(() => saveData("obs_homeworkAssigned", homeworkAssignedAll), [homeworkAssignedAll]);
+  useEffect(() => saveData("obs_materials",    materialsAll),    [materialsAll]);
+  useEffect(() => saveData("obs_remoteDays",   remoteDaysAll),   [remoteDaysAll]);
   useEffect(() => saveData("obs_absenceRule",  absenceRule),  [absenceRule]);
-  useEffect(() => saveData("obs_gradeOverrides", gradeOverrides), [gradeOverrides]);
-  useEffect(() => saveData("obs_tests",        tests),        [tests]);
+  useEffect(() => saveData("obs_gradeOverrides", gradeOverridesAll), [gradeOverridesAll]);
+  useEffect(() => saveData("obs_tests",        testsAll),        [testsAll]);
+  useEffect(() => saveData("obs_hjConfig", hjConfig), [hjConfig]);
 
   // Keep the running session recoverable; clear it once the lesson is ended.
   useEffect(() => {
@@ -1496,7 +1542,7 @@ function App() {
   };
 
   const downloadBackup = (filenamePrefix) => {
-    const data = { courses, observations, homework, absences, topics, materials, tests, homeworkAssigned, excusedAbsences, excusedMaterial, lateArrivals, remoteDays, absenceRule, gradeOverrides };
+    const data = { courses, observations: observationsAll, homework: homeworkAll, absences: absencesAll, topics: topicsAll, materials: materialsAll, tests: testsAll, homeworkAssigned: homeworkAssignedAll, excusedAbsences: excusedAbsencesAll, excusedMaterial: excusedMaterialAll, lateArrivals: lateArrivalsAll, remoteDays: remoteDaysAll, absenceRule, gradeOverrides: gradeOverridesAll, hjConfig };
     const backup = {
       version: "1.0",
       exportDate: new Date().toISOString(),
@@ -1567,6 +1613,8 @@ function App() {
         setRemoteDays(rmd);
         setAbsenceRule(arl);
         setGradeOverrides(gov);
+        const hjc = backup.data.hjConfig && typeof backup.data.hjConfig === "object" ? { h2Start:"", view:"auto", perCourse:{}, ...backup.data.hjConfig } : { h2Start:"", view:"auto", perCourse:{} };
+        setHjConfig(hjc);
         saveData("obs_courses",      cWithSlots);
         saveData("obs_observations", o);
         saveData("obs_homework",     h);
@@ -1581,6 +1629,7 @@ function App() {
         saveData("obs_remoteDays",       rmd);
         saveData("obs_absenceRule",      arl);
         saveData("obs_gradeOverrides",   gov);
+        saveData("obs_hjConfig",         hjc);
         setBackupImportOK(true);
         setBackupError("");
         setTimeout(() => setBackupImportOK(false), 3000);
@@ -1932,6 +1981,22 @@ const ABSENCE_WARN_DAYS     = 10;
     const daySlots = getAllSlots().filter(sl => sl.day === new Date().getDay());
     return (
       <div style={S.page}>
+        {hjActive && (() => {
+          const manual = hjConfig.view === 1 || hjConfig.view === 2;
+          if (!manual) return (
+            <div style={{ fontSize:13, color:C.textDim, marginBottom:10 }}>
+              Halbjahr {hjToday >= (hjConfig.h2Start || "9999") ? 2 : 1}
+              {hjConfig.h2Start && hjToday < hjConfig.h2Start ? ` · 2. Halbjahr beginnt am ${fmtLogDate(hjConfig.h2Start)}` : ""}
+            </div>
+          );
+          return (
+            <div style={{ background:C.amberSoft, border:`1px solid ${C.amber}`, borderRadius:12, padding:"10px 14px", marginBottom:12, fontSize:13, color:C.amber, fontWeight:600 }}>
+              Ansicht: Halbjahr {hjConfig.view} — neue Einträge landen im aktuellen Halbjahr und erscheinen hier nicht.
+              <button style={{ ...S.btnSm("ghost"), display:"block", marginTop:8, padding:"8px 12px", fontSize:13 }}
+                onClick={() => setHjConfig(c => ({ ...c, view:"auto" }))}>Zurück auf Automatisch</button>
+            </div>
+          );
+        })()}
         {backupDue && (
           <button style={{ background:C.amberSoft, border:`1px solid ${C.amber}`, borderRadius:12, padding:"14px 16px", marginBottom:12, cursor:"pointer", width:"100%", textAlign:"left", WebkitAppearance:"none" }}
             onClick={runDueBackup}>
@@ -3634,6 +3699,50 @@ const ABSENCE_WARN_DAYS     = 10;
         )}
       </div>
 
+      {/* Halbjahr: ab dem Stichtag zählt für jeden Kurs ein neues Halbjahr (DiViS und
+          Oberstufe kennen nur Halbjahre). Das alte bleibt gespeichert und ansehbar. */}
+      <div style={S.sectionLbl}>Halbjahr</div>
+      <div style={{ background:C.card, border:`1px solid ${C.border}`, borderRadius:10, padding:"12px 14px" }}>
+        <div style={{ fontSize:13, color:C.textDim, lineHeight:"1.5", marginBottom:10 }}>
+          Ab dem Stichtag fängt das 2. Halbjahr bei null an: Beobachtungen, Fehlstunden, Tests, Hausaufgaben,
+          Material und Festlegungen zählen nur noch für das neue Halbjahr. Das 1. Halbjahr bleibt gespeichert
+          und lässt sich hier über „Ansicht“ ansehen.
+        </div>
+        <label style={{ display:"block", fontSize:13, color:C.textDim, marginBottom:4 }}>2. Halbjahr beginnt am</label>
+        <input type="date" value={hjConfig.h2Start || ""}
+          onChange={e => setHjConfig(c => ({ ...c, h2Start: e.target.value }))}
+          style={{ width:"100%", padding:"12px 11px", background:C.surface, border:`1px solid ${C.border}`,
+                   borderRadius:8, color:C.text, fontSize:15, outline:"none", marginBottom:12, boxSizing:"border-box" }} />
+        <div style={{ fontSize:13, color:C.textDim, marginBottom:6 }}>Ansicht</div>
+        <div style={{ display:"flex", gap:8, marginBottom:8 }}>
+          {[["auto","Automatisch"],[1,"Halbjahr 1"],[2,"Halbjahr 2"]].map(([v, lbl]) => (
+            <button key={String(v)} style={{ ...S.btnSm(hjConfig.view === v ? "amber" : "ghost"), flex:1, padding:"12px 6px" }}
+              onClick={() => setHjConfig(c => ({ ...c, view: v }))}>{lbl}</button>
+          ))}
+        </div>
+        <div style={{ fontSize:13, color:C.textDim, lineHeight:"1.5" }}>
+          {!hjActive
+            ? "Noch kein Stichtag gesetzt — die App verhält sich wie bisher."
+            : hjConfig.view === "auto"
+              ? "Automatisch: ab dem Stichtag gilt das 2. Halbjahr, davor das 1."
+              : `Du siehst gerade Halbjahr ${hjConfig.view}. Neue Einträge landen im aktuellen Halbjahr und sind hier erst sichtbar, wenn Du auf „Automatisch“ zurückstellst.`}
+        </div>
+        <details style={{ marginTop:10 }}>
+          <summary style={{ fontSize:13, color:C.textDim, cursor:"pointer" }}>Abweichender Stichtag für einzelne Kurse</summary>
+          <div style={{ marginTop:8 }}>
+            {courses.map(co => (
+              <div key={co.name} style={{ display:"flex", alignItems:"center", gap:8, marginBottom:6 }}>
+                <span style={{ flex:1, fontSize:14, color:C.text }}>{co.name}</span>
+                <input type="date" value={(hjConfig.perCourse && hjConfig.perCourse[co.name]) || ""}
+                  onChange={e => setHjConfig(c => ({ ...c, perCourse: { ...(c.perCourse || {}), [co.name]: e.target.value } }))}
+                  style={{ width:150, padding:"8px 8px", background:C.surface, border:`1px solid ${C.border}`,
+                           borderRadius:8, color:C.text, fontSize:14, outline:"none", boxSizing:"border-box" }} />
+              </div>
+            ))}
+          </div>
+        </details>
+      </div>
+
       <div style={S.sectionLbl}>Klassenbuch</div>
       <button style={{ ...S.btn("ghost"), display:"flex", alignItems:"center", justifyContent:"center", gap:8, marginTop:0 }}
         onClick={() => setPage("logbook")}>
@@ -3734,7 +3843,7 @@ const ABSENCE_WARN_DAYS     = 10;
         onClick={() => {
           if (window.confirm("Wirklich ALLE Daten löschen? Dies kann nicht rückgängig gemacht werden.")) {
             ["obs_courses","obs_observations","obs_homework","obs_absences","obs_topics",
-             "obs_materials","obs_tests","obs_homeworkAssigned","obs_excusedAbsences","obs_excusedMaterial","obs_lateArrivals","obs_remoteDays","obs_absenceRule","obs_gradeOverrides",
+             "obs_materials","obs_tests","obs_homeworkAssigned","obs_excusedAbsences","obs_excusedMaterial","obs_lateArrivals","obs_remoteDays","obs_absenceRule","obs_gradeOverrides","obs_hjConfig",
              "obs_session","obs_lastAutoBackup","obs_nextAutoBackupDays"].forEach(k => localStorage.removeItem(k));
             window.location.reload();
           }
