@@ -18,6 +18,10 @@
       html, body { background: #F5F6F8; color: #14161C; }
     }
     #root { height: 100%; }
+    /* !important: inputs set outline:none inline */
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+      outline: 2px solid #5B7BE0 !important; outline-offset: 2px;
+    }
     /* Safe area padding for notch/home-indicator */
     .safe-top    { padding-top: max(16px, env(safe-area-inset-top)); }
     .safe-bottom { padding-bottom: max(80px, calc(60px + env(safe-area-inset-bottom))); }
@@ -353,7 +357,7 @@ const buildS = () => ({
   nav:         { position:"fixed", bottom:0, left:0, right:0, background:C.card, borderTop:`1px solid ${C.border}`, display:"flex", justifyContent:"space-around", padding:`10px 0 max(14px,env(safe-area-inset-bottom))`, zIndex:100 },
   navBtn:   a  => ({ background:"none", border:"none", color:a?C.accent:C.textDim, fontSize:11, fontWeight:a?600:400, display:"flex", flexDirection:"column", alignItems:"center", gap:3, cursor:"pointer", padding:"9px 16px", WebkitAppearance:"none" }),
   page:        { padding:"16px 20px", paddingBottom:"160px" },
-  sectionLbl:  { fontSize:13, fontWeight:600, textTransform:"uppercase", letterSpacing:"0.08em", color:C.textDim, marginBottom:8, marginTop:20 },
+  sectionLbl:  { fontSize:13, fontWeight:600, color:C.textDim, marginBottom:8, marginTop:20 },
   courseCard: a => ({ background:a?C.accentSoft:C.card, border:`1px solid ${a?C.accent:C.border}`, borderRadius:12, padding:"14px 16px", marginBottom:8, cursor:"pointer" }),
   courseTitle: { fontSize:15, fontWeight:600 },
   courseMeta:  { fontSize:13, color:C.textDim, marginTop:2 },
@@ -2463,7 +2467,7 @@ const ABSENCE_WARN_DAYS     = 10;
                 {pastNotes.map(n => (
                   <div key={n.id} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:8, padding:"8px 12px", background:C.surface, borderRadius:8, marginBottom:5, borderLeft:`3px solid ${C.accent}` }}>
                     <span style={{ fontSize:15, color:C.text, flex:1, lineHeight:"1.5" }}>{n.note}</span>
-                    <span style={{ fontSize:13, color:C.textMuted, flexShrink:0 }}>{n.date}</span>
+                    <span style={{ fontSize:13, color:C.textMuted, flexShrink:0 }}>{fmtLogDate(n.date)}</span>
                     {confirmNoteId === n.id ? (
                       <div style={{ display:"flex", gap:6, flexShrink:0 }}>
                         <button aria-label="Notiz endgültig löschen"
@@ -2904,7 +2908,7 @@ const ABSENCE_WARN_DAYS     = 10;
                     {/* Zeichen + Wort, nie Farbe allein */}
                     {t.rated > 0   ? `✓ heute ${t.rated}×`
                      : t.skipped   ? "○ heute nichts zu bewerten"
-                     : stats.last  ? `zuletzt ${stats.last}${gap >= 2 ? ` · seit ${gap} Std. ohne Eintrag` : ""}`
+                     : stats.last  ? `zuletzt ${fmtLogDate(stats.last)}${gap >= 2 ? ` · seit ${gap} Std. ohne Eintrag` : ""}`
                      :               "noch nie beobachtet"}
                     {stats.total > 0 && <>{" · "}
                       <span style={{ color:C.green }}>+{stats.pos}</span>/
@@ -2926,7 +2930,7 @@ const ABSENCE_WARN_DAYS     = 10;
                     {areas.map(area => (
                       <div key={area} style={{ marginBottom:6 }}>
                         <div style={{ fontSize:12, color:C.textMuted, fontWeight:700, letterSpacing:"0.06em",
-                                      textTransform:"uppercase", margin:"4px 0" }}>{area}</div>
+                                      margin:"4px 0" }}>{area}</div>
                         {criteria.filter(c => c.area === area).map(crit => {
                           const e = todayObs.find(o => o.criterionId === crit.id);
                           return (
@@ -3444,7 +3448,7 @@ const ABSENCE_WARN_DAYS     = 10;
             <div key={obs.id} style={{ ...S.row, flexDirection:"column", alignItems:"flex-start", gap:3 }}>
               <div style={{ display:"flex", justifyContent:"space-between", width:"100%" }}>
                 <span style={{ fontSize:15, fontWeight:600 }}>{student?.name || "?"}</span>
-                <span style={{ fontSize:13, color:C.textDim }}>{obs.date} {obs.time}</span>
+                <span style={{ fontSize:13, color:C.textDim }}>{fmtLogDate(obs.date)} {obs.time}</span>
               </div>
               <div style={{ fontSize:13, color:C.textDim }}>
                 {obs.course} · {crit?.short
@@ -4522,7 +4526,7 @@ const ABSENCE_WARN_DAYS     = 10;
           </div>
         </div>
         {activeCourse && sessionPhase !== "select" && (
-          <button style={{ background:"none", border:"none", color:C.textDim, cursor:"pointer", padding:"4px 8px", fontSize:15 }}
+          <button style={{ background:"none", border:"none", color:C.textDim, cursor:"pointer", minWidth:44, minHeight:44, fontSize:15 }}
             aria-label="Stunde beenden" onClick={goHome}>✕</button>
         )}
       </div>
@@ -4612,7 +4616,7 @@ const ABSENCE_WARN_DAYS     = 10;
             </p>
             {infoCrit.examples && (
               <>
-                <div style={{ fontSize:13, fontWeight:700, color:C.textDim, textTransform:"uppercase", letterSpacing:"0.06em", marginBottom:8 }}>
+                <div style={{ fontSize:13, fontWeight:700, color:C.textDim, marginBottom:8 }}>
                   Beispiele im Unterricht
                 </div>
                 {infoCrit.examples.map((ex, i) => (
