@@ -690,18 +690,18 @@ function App() {
 
   const openBackfill = (courseName, date) => {
     const key = `${date}_${courseName}`;
-    const existingHw = homework[key] || {};
+    const existingHw = homeworkAll[key] || {};
     setBackfillCourse(courseName);
     setBackfillDate(date);
-    setBackfillAbsent(absences[key] || []);
-    setBackfillExcused(excusedAbsences[key] || []);
-    setBackfillExcusedMaterial(excusedMaterial[key] || []);
-    setBackfillTopic(topics[key] || "");
-    setBackfillHwNext(homeworkAssigned[key] || "");
+    setBackfillAbsent(absencesAll[key] || []);
+    setBackfillExcused(excusedAbsencesAll[key] || []);
+    setBackfillExcusedMaterial(excusedMaterialAll[key] || []);
+    setBackfillTopic(topicsAll[key] || "");
+    setBackfillHwNext(homeworkAssignedAll[key] || "");
     setBackfillHwGiven(Object.keys(existingHw).length > 0);
     setBackfillHwStatus(existingHw);
-    setBackfillMaterialStatus(materials[key] || {});
-    setBackfillRemote(!!remoteDays[key]);
+    setBackfillMaterialStatus(materialsAll[key] || {});
+    setBackfillRemote(!!remoteDaysAll[key]);
     setBackfillConfirmDelete(false);
     setBackfillMoveTo(date);
     setBackfillMoveError("");
@@ -791,19 +791,21 @@ function App() {
   // Alles, was an einer Stunde (Datum + Kurs) hängt: die "DATUM_Kurs"-Dictionaries
   // und die Beobachtungen. Zum Löschen und zum Verschieben eines versehentlich
   // angelegten Tages.
+  // Bearbeiten liest immer den ungefilterten Bestand (…All): die Halbjahres-Ansicht
+  // blendet sonst Gespeichertes aus, und Speichern überschreibt es.
   const lessonStores = () => [
-    [absences, setAbsences], [excusedAbsences, setExcusedAbsences], [topics, setTopics],
-    [homework, setHomework], [homeworkAssigned, setHomeworkAssigned], [materials, setMaterials],
-    [excusedMaterial, setExcusedMaterial], [lateArrivals, setLateArrivals], [remoteDays, setRemoteDays],
+    [absencesAll, setAbsences], [excusedAbsencesAll, setExcusedAbsences], [topicsAll, setTopics],
+    [homeworkAll, setHomework], [homeworkAssignedAll, setHomeworkAssigned], [materialsAll, setMaterials],
+    [excusedMaterialAll, setExcusedMaterial], [lateArrivalsAll, setLateArrivals], [remoteDaysAll, setRemoteDays],
   ];
-  const lessonObsCount = (course, date) => observations.filter(o => o.course === course && o.date === date).length;
+  const lessonObsCount = (course, date) => observationsAll.filter(o => o.course === course && o.date === date).length;
   const lessonExists = (course, date) =>
     lessonStores().some(([obj]) => `${date}_${course}` in obj) || lessonObsCount(course, date) > 0;
 
   const deleteLesson = (course, date) => {
     const key = `${date}_${course}`;
     const savedValues = lessonStores().map(([obj]) => (key in obj ? { v: obj[key] } : null));
-    const savedObs = observations.filter(o => o.course === course && o.date === date);
+    const savedObs = observationsAll.filter(o => o.course === course && o.date === date);
     lessonStores().forEach(([, set]) => set(prev => { const next = { ...prev }; delete next[key]; return next; }));
     setObservations(prev => prev.filter(o => !(o.course === course && o.date === date)));
     registerUndo("Stunde gelöscht", () => {
@@ -1070,7 +1072,7 @@ function App() {
   const getSuggested = useCallback((courseName, count=4) => {
     const course = courses.find(c => c.name === courseName);
     if (!course) return [];
-    const absent  = absences[`${today}_${courseName}`] || [];
+    const absent  = absencesAll[`${today}_${courseName}`] || [];
     const avail   = course.students.filter(st => !absent.includes(st.id));
     const lastObs = {}, ratings = {};
     obsForCourse(courseName).forEach(o => {
@@ -1112,7 +1114,7 @@ function App() {
 
   const startSession = (courseName) => {
     setActiveCourse(courseName);
-    setTodayAbsent(absences[`${today}_${courseName}`] || []);
+    setTodayAbsent(absencesAll[`${today}_${courseName}`] || []);
     setHwActive(false);
     setHwExceptions({});
     setHwGiven(true);
@@ -1132,8 +1134,8 @@ function App() {
     const key     = `${today}_${activeCourse}`;
     const course  = courses.find(c => c.name === activeCourse);
     const stName  = course?.students.find(st => st.id === studentId)?.name.split(" ")[0] || "?";
-    const wasAbsent = (absences[key] || []).includes(studentId);
-    const wasLate   = (lateArrivals[key] || []).includes(studentId);
+    const wasAbsent = (absencesAll[key] || []).includes(studentId);
+    const wasLate   = (lateArrivalsAll[key] || []).includes(studentId);
     const prevState = wasAbsent ? "fehlt" : wasLate ? "verspaetet" : "da";
     const nextState = prevState === "da" ? "fehlt" : prevState === "fehlt" ? "verspaetet" : "da";
 
@@ -1168,8 +1170,8 @@ function App() {
     const present = course.students.filter(st => !todayAbsent.includes(st.id));
     // Re-entering the homework phase (e.g. after an interruption) must not wipe
     // exceptions already recorded for today.
-    const recordedHw  = homework[`${today}_${activeCourse}`]  || {};
-    const recordedMat = materials[`${today}_${activeCourse}`] || {};
+    const recordedHw  = homeworkAll[`${today}_${activeCourse}`]  || {};
+    const recordedMat = materialsAll[`${today}_${activeCourse}`] || {};
     const hwDefaults  = {};
     const matDefaults = {};
     present.forEach(st => {
@@ -1215,7 +1217,7 @@ function App() {
     // Notes accumulate; a criterion holds at most one rating per student per day.
     // Same sign again takes it back, opposite sign replaces it — so what the tile
     // shows always matches what the grade proposal counts.
-    const existing = criterionId === "note" ? null : observations.find(o =>
+    const existing = criterionId === "note" ? null : observationsAll.find(o =>
       o.course === obsCourse && o.studentId === studentId &&
       o.criterionId === criterionId && o.date === obsDate
     );
@@ -1258,7 +1260,7 @@ function App() {
   // The marker carries a date, so they rotate out of today's suggestions, but it
   // is not a rating and never reaches the grade proposal.
   const skipToday = (studentId) => {
-    const already = observations.find(o =>
+    const already = observationsAll.find(o =>
       o.course === activeCourse && o.studentId === studentId &&
       o.criterionId === "skip" && o.date === today
     );
@@ -1286,7 +1288,7 @@ function App() {
     // A bulk import regenerates every student id, so observations recorded for
     // this course lose the student they belong to. Single names can be corrected
     // in the roster instead — say so before wiping a term's worth of entries.
-    const affected = observations.filter(o => o.course === courseName).length;
+    const affected = observationsAll.filter(o => o.course === courseName).length;
     if (affected > 0 && !window.confirm(
       `${courseName}: ${names.length} Namen importieren?\n\n` +
       `Achtung: ${affected} bereits erfasste Einträge in diesem Kurs verlieren dadurch ihre Zuordnung ` +
@@ -2334,7 +2336,7 @@ const ABSENCE_WARN_DAYS     = 10;
     if (!course) return renderMissingCourse();
     const criteria  = getCriteria(activeCourse);
     const suggested = getSuggested(activeCourse, 4);
-    const absentIds = absences[`${today}_${activeCourse}`] || [];
+    const absentIds = absencesAll[`${today}_${activeCourse}`] || [];
     const available = course.students.filter(st => !absentIds.includes(st.id));
 
     // ── Detail view — Grid ──
@@ -2667,8 +2669,8 @@ const ABSENCE_WARN_DAYS     = 10;
     //    Klassenbuch, aber keine Kriterien — der Kurs wird nicht benotet. ──
     if (criteria.length === 0) {
       const tKey  = `${today}_${activeCourse}`;
-      const saved = topics[tKey] || "";
-      const hwSaved = homeworkAssigned[tKey] || "";
+      const saved = topicsAll[tKey] || "";
+      const hwSaved = homeworkAssignedAll[tKey] || "";
       return (
         <div style={S.page}>
           <div style={{ fontSize:13, color:C.accent, fontWeight:700, letterSpacing:"0.06em" }}>{activeCourse}</div>
@@ -2766,7 +2768,7 @@ const ABSENCE_WARN_DAYS     = 10;
         {/* Thema — steht neben dem Ablauf, blockiert ihn nie. Leer lassen kostet nichts. */}
         {(() => {
           const tKey  = `${today}_${activeCourse}`;
-          const saved = topics[tKey] || "";
+          const saved = topicsAll[tKey] || "";
           const save  = (v) => { setTopicFor(activeCourse, v); setTopicEditing(false); };
           if (!topicEditing) return (
             <button aria-label="Thema fürs Klassenbuch eintragen"
@@ -2811,7 +2813,7 @@ const ABSENCE_WARN_DAYS     = 10;
             Vorbereitungs-Phase wieder angezeigt (getLastAssignedHomework). */}
         {(() => {
           const tKey  = `${today}_${activeCourse}`;
-          const saved = homeworkAssigned[tKey] || "";
+          const saved = homeworkAssignedAll[tKey] || "";
           const save  = (v) => { setHomeworkAssignedFor(activeCourse, v); setHwNextEditing(false); };
           if (!hwNextEditing) return (
             <button aria-label="HA für nächstes Mal eintragen"
@@ -3936,8 +3938,8 @@ const ABSENCE_WARN_DAYS     = 10;
   const renderAttendanceModal = () => {
     const course = courses.find(c => c.name === activeCourse);
     if (!course) return null;
-    const absentIds = absences[`${today}_${activeCourse}`] || [];
-    const lateIds   = lateArrivals[`${today}_${activeCourse}`] || [];
+    const absentIds = absencesAll[`${today}_${activeCourse}`] || [];
+    const lateIds   = lateArrivalsAll[`${today}_${activeCourse}`] || [];
     return (
       <div style={S.modal} onClick={() => setShowAttendance(false)}>
         <div style={S.modalInner} onClick={e => e.stopPropagation()}>
@@ -4066,7 +4068,7 @@ const ABSENCE_WARN_DAYS     = 10;
             const matExcused = backfillExcusedMaterial.includes(st.id);
             const obsCriteria = getCriteria(backfillCourse);
             const obsAreas = [...new Set(obsCriteria.map(c => c.area))];
-            const dayObs = obsFor(backfillCourse, st.id).filter(o => o.date === backfillDate);
+            const dayObs = observationsAll.filter(o => o.course === backfillCourse && o.studentId === st.id && o.date === backfillDate);
             const obsDoneCount = dayObs.filter(isRating).length;
             const obsExpanded = backfillObsStudent === st.id;
             // Zwei mögliche Entschuldigen-Buttons nebeneinander sprengten auf

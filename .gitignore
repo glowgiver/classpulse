@@ -1,3 +1,10 @@
 *.pdf
 ClassPulse_Backup_*.json
 ClassPulse_AutoBackup_*.json
+
+# Exporte mit Schülerdaten: das Repo ist öffentlich
+*.csv
+*.json
+!manifest.json
+Halbjahr_*.md
+.DS_Store
